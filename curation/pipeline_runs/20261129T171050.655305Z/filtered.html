@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Filtered Python dataset analysis</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { max-width: 52rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+    code { overflow-wrap: anywhere; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border-bottom: 1px solid GrayText; padding: .45rem; text-align: right; }
+    th:first-child { text-align: left; }
+    .table-wrap { overflow-x: auto; }
+    .run-note { font-size: 1.15rem; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
+    article { border: 1px solid GrayText; border-radius: .6rem; margin: 1rem 0; padding: .9rem; }
+    article h3 { margin: 0; }
+    article th, article td { text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+    details { margin-top: .55rem; }
+    summary { cursor: pointer; }
+    pre { padding: .75rem; background: color-mix(in srgb, CanvasText 7%, Canvas);
+           white-space: pre-wrap; overflow-wrap: anywhere; }
+    .passed, .failed { font-size: .8rem; margin-left: .4rem; padding: .2rem .45rem; border-radius: .3rem; }
+    .passed { background: #d3eedc; color: #174a2a; }
+    .failed { background: #f9dddd; color: #7c2020; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Filtered Python dataset analysis</h1>
+  <p><strong>4,138 examples</strong></p>
+  <p><a href="prepared_analysis.html">Analysis report </a></p><p>Token budget <strong>1024</strong> · Prompt requests explanation <strong>False</strong> · Prompt requests markdown <strong>False</strong> · Completion format <strong>raw_python</strong> · Exclude other top level statement <strong>True</strong></p><p>Other top-level statements excluded 3,760 of 7,898 rows that met the other criteria.</p><p>4,138 of 38,105 rows matched.</p>
+  <h2>Token lengths</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th scope="col">Text</th><th scope="col">Median</th><th scope="col">P95</th>
+      <th scope="col">P99</th><th scope="col">Maximum</th></tr></thead>
+    <tbody><tr><th scope="row">Prompt</th><td>311.00</td><td>529.00</td><td>666.00</td><td>875</td></tr><tr><th scope="row">Completion</th><td>117.00</td><td>327.00</td><td>457.00</td><td>773</td></tr><tr><th scope="row">Total</th><td>483.00</td><td>796.15</td><td>944.63</td><td>1,024</td></tr></tbody>
+  </table></div>
+  <h2>Completion formats and prompt requests</h2>
+  <table>
+    <thead><tr><th scope="col">Measure</th><th scope="col">Count</th><th scope="col">Share</th></tr></thead>
+    <tbody><tr><th scope="row">Raw Python</th><td>4,138</td><td>100.0%</td></tr><tr><th scope="row">Single Python code block</th><td>0</td><td>0.0%</td></tr><tr><th scope="row">Code with explanation</th><td>0</td><td>0.0%</td></tr><tr><th scope="row">Other</th><td>0</td><td>0.0%</td></tr><tr><th scope="row">Completion starts with a Markdown fence</th><td>0</td><td>0.0%</td></tr><tr><th scope="row">Prompt requests an explanation</th><td>0</td><td>0.0%</td></tr><tr><th scope="row">Prompt requests Markdown</th><td>0</td><td>0.0%</td></tr><tr><th scope="row">Completion contains other top-level statements</th><td>0</td><td>0.0%</td></tr></tbody>
+  </table>
+  
+</main>
+</body>
+</html>

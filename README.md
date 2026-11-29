@@ -1,13 +1,13 @@
-# Qwen2.5 Python SFT data preparation
+# Qwen2.5 Python LoRA experiments
 
-Prepare Python instruction pairs from Magicoder-OSS-Instruct-75K for a Qwen2.5-1.5B-Instruct LoRA or QLoRA experiment. The pipeline reuses scored comparisons against MBPP test prompts, converts eligible completions to plain Python, and writes a reproducible sample.
+Curate Python instruction pairs from Magicoder-OSS-Instruct-75K, fine-tune Qwen2.5-1.5B-Instruct with BF16 LoRA, and evaluate the base model and adapters on MBPP.
 
 ## Run the pipeline
 
-From the repository root, use the project's Python environment with `datasets` and `transformers`. The pinned Qwen tokenizer must be available in the local Hugging Face cache. Keep the repository's `score_cache/` directory available.
+Run the commands from the repository root. [pyproject.toml](pyproject.toml) records the Python and dependency versions used for these experiments. The pinned Qwen tokenizer must be available in the local Hugging Face cache. Keep `curation/score_cache/` available.
 
 ```bash
-.venv/bin/python prepare_sft_data.py --token-budget 1024 --max-samples 5000 --seed 42 --html
+.venv/bin/python -m curation --token-budget 1024 --max-samples 5000 --seed 42 --html
 ```
 
 The token budget applies to **one full prompt and completion after Qwen's chat template**. The defaults are 1,024 tokens, up to 5,000 examples, and seed 42. JSON logs and the final JSONL are always written. `--html` adds reports. Use `--no-notify-on-steps` to hide stage progress messages.
@@ -18,10 +18,11 @@ The token budget applies to **one full prompt and completion after Qwen's chat t
 flowchart TD
     M["Magicoder Python Data"] --> C["Contamination Filtering"]
     S["MBPP Score Cache"] --> C
-    C --> A["Raw Data Analysis"]
+    C --> B["Build Candidates with System Prompt"]
+    B --> A["Raw Data Analysis"]
     A --> U["Completion Unwrapping"]
     U --> R["Prepared Data Analysis"]
-    R --> F["Token Budget and Format Filtering"]
+    R --> F["Token Budget, Format, and AST Filtering"]
     F --> P["Seeded Random Sampling"]
     P --> O["SFT Dataset (sft.jsonl)"]
 
@@ -33,11 +34,12 @@ flowchart TD
 
 - **Contamination.** The scorer normalizes text with Unicode NFKC, case folding, and whitespace normalization for exact matches. It compares the remaining prompts with MBPP using TF-IDF and GTE embeddings, retaining the highest cosine similarity per method. The preparation pipeline verifies Magicoder's ordered prompts against the cache and rejects rows at TF-IDF **0.45** or embedding **0.75** and above.
 - **Completion preparation.** Unwrapping is limited to a single valid Python fence with no surrounding explanation and no detected prompt request for Markdown or explanation. Changed pairs are tokenized again. Completion checks verify Python syntax without running the code. Prompt requests are identified with English-language patterns, which can miss some wording.
-- **Final selection.** The pipeline samples from the filtered pool after formatting and budget checks. In the recorded run, **38,284 Python rows → 38,105 after contamination filtering → 7,898 eligible → 5,000 selected**.
+- **Prompt construction.** After contamination filtering, each candidate receives the shared MBPP system message followed by the original Magicoder user message. The token budget covers the full chat. Markdown and explanation request checks inspect the user message.
+- **Final selection.** After format, prompt-request, and token-budget checks, the AST rule rejects completions with module-level statements outside imports, function definitions, and class definitions. This catches example calls and assignments and can also reject useful global constants. The recorded strict run retained **4,138 of 7,898** candidates that met the other criteria. That run predates the shared system message in curation. [Strict filter report](curation/pipeline_runs/20261129T171050.655305Z/filtered.html)
 
 ## Outputs
 
-Each execution writes to `pipeline_runs/<UTC-timestamp>/`. [Browse the recorded run](pipeline_runs/20261125T111027.671691Z/pipeline.json).
+Each execution writes to `curation/pipeline_runs/<kind>-<UTC-timestamp>/`. Set `--kind` to override the default prefix `pipeline`. [Browse the run used for the first LoRA experiment](curation/pipeline_runs/20261125T111027.671691Z/pipeline.json).
 
 | File | Contents |
 | --- | --- |
@@ -48,11 +50,11 @@ Each execution writes to `pipeline_runs/<UTC-timestamp>/`. [Browse the recorded 
 | `selection.json` | Seed, sample limit, counts, and selected source indices |
 | `sft.jsonl` | Final conversational `prompt` and `completion` pairs |
 
-With `--html`, the run also contains contamination, raw analysis, prepared analysis, filtering, and selection reports. The filtering report previews up to 100 rows. The recorded run includes a [selection report](pipeline_runs/20261125T111027.671691Z/selection.html) and the [final dataset](pipeline_runs/20261125T111027.671691Z/sft.jsonl).
+With `--html`, the run also contains contamination, raw analysis, prepared analysis, filtering, and selection reports. The three analysis reports share the same summary tables. The recorded run includes a [selection report](curation/pipeline_runs/20261125T111027.671691Z/selection.html) and the [final dataset](curation/pipeline_runs/20261125T111027.671691Z/sft.jsonl).
 
 ## Score cache
 
-[`get_or_create_scores()`](contamination_scorer.py) computes scores when the cache has no matching entry. Each `score_cache/<scoring_hash>/` entry stores `config.json` and `scores.json`. The key includes the ordered input prompts, TF-IDF settings, scoring version, and embedding configuration. Thresholds, sample size, and seed can change while reusing the same scores.
+[`get_or_create_scores()`](curation/contamination_scorer.py) computes scores when the cache has no matching entry. Each `curation/score_cache/<scoring_hash>/` entry stores `config.json` and `scores.json`. The key includes the ordered input prompts, TF-IDF settings, scoring version, and embedding configuration. Thresholds, sample size, and seed can change while reusing the same scores.
 
 When creating an embedding cache entry, supply the model ID, full revision, and effective encoder settings. Dataset metadata is recorded for provenance. The preparation pipeline uses its configured scoring hash and the Magicoder revision recorded there. The cache's optional HTML report shows the top 100 prompt pairs per similarity method.
 
@@ -61,26 +63,45 @@ When creating an embedding cache entry, supply the model ID, full revision, and 
 Run from the repository root with CUDA-enabled PyTorch, `trl`, `peft`, and the pinned Qwen model and tokenizer in the local Hugging Face cache. On Ubuntu or WSL, install the development headers for your Python version if Triton reports a missing `Python.h`.
 
 ```bash
-.venv/bin/python profile_training_memory.py --batch-size 4 --max-length 1024 --lora-rank 8
+.venv/bin/python -m memory.profile_training_memory --batch-size 4 --max-length 1024 --lora-rank 8
 ```
 
 The profiler selects the longest examples by token count after applying Qwen's chat template and runs one BF16 LoRA optimizer step with adapters on `q_proj` and `v_proj`. The defaults are batch size 1, a 1,024-token training limit per example, and rank 8. Use `--dataset-path` to choose a different JSONL file.
 
 Each run writes `memory_profile.json` and `memory_profile.html` to `memory_profile_runs/<UTC-timestamp>/`. The report includes the first forward's token count, trainable parameter counts, and CUDA memory measurements through the first optimizer step. The recorded batch-size-4 run used 3.775 GiB of peak allocated memory. [Recorded profile](memory_profile_runs/20261126T175635.330835Z/memory_profile.html)
 
-## First LoRA experiment
+## Train and evaluate
 
-The first BF16 LoRA run trained for one epoch with batch size 4 and rank 8 on `q_proj` and `v_proj`. The prepared dataset was split into 4,500 training and 500 validation examples with seed 42. [Training config](training_runs/20261127T172714.614460Z/config.json) · [Trainer state](training_runs/20261127T172714.614460Z/trainer_state.json)
+`train.py` trains for one epoch by default with batch size 4, rank 8 on `q_proj` and `v_proj`, and loss on completion tokens. It holds out 500 validation rows using split seed 42. Use `--smoke-test` to run 10 optimizer steps. Each run saves its config, trainer state, and local adapter under `training_runs/<kind>-<UTC-timestamp>/`.
 
-Both models were evaluated on the same 500 MBPP tasks with identical prompts and generation settings.
+The following experiment reuses the strict dataset and its split. `--add-system-prompt` applies the shared MBPP system message while preserving Magicoder user messages and completions. The longest example grows from 1,024 to 1,051 tokens, so the command raises the limit to keep every example intact.
 
-| Metric | Base model | LoRA after one epoch |
-| --- | ---: | ---: |
-| Pass@1 | 204/500 (40.8%) | 202/500 (40.4%) |
-| Raw Python responses | 0/500 (0%) | 291/500 (58.2%) |
-| Responses with prose outside a code block | 7/500 | 0/500 |
+```bash
+.venv/bin/python train.py --kind strict-ast-system \
+  --dataset-path curation/pipeline_runs/20261129T171050.655305Z/sft.jsonl \
+  --add-system-prompt --max-length 1051
+```
 
-Pass@1 measures the code tested after Markdown extraction. The raw Python metric also counts syntactically valid code containing comments or example usage. A follow-up audit found comments in 2,935 of the 5,000 prepared completions and direct top-level `print(...)` statements in 1,452. The next data preparation pass will assess how many examples a stricter AST-based filter removes. [Base model report](mbpp_runs/20261127T154202.137530Z/report.html) · [LoRA report](mbpp_runs/20261127T175514.492937Z/report.html)
+Start Docker and make `python:3.14-slim` available locally before evaluating. Omit `--adapter` for the base model, or pass `--model-path` for a full local checkpoint. Use `--limit 5` for a smoke test. Reports are written to `mbpp_runs/<kind>-<UTC-timestamp>/`.
+
+```bash
+.venv/bin/python evaluate_mbpp.py --kind baseline --limit 500
+.venv/bin/python evaluate_mbpp.py --kind strict-ast-system --limit 500 \
+  --adapter training_runs/<run>/adapter
+```
+
+## Completed MBPP experiments
+
+All four runs used the same 500 MBPP tasks, evaluation prompts, and generation settings. Each adapter trained for one epoch. The training set and optimizer step count changed between curation conditions, so the table compares complete runs.
+
+| Run | Pass@1 | Raw Python | Raw Python and all tests passed |
+| --- | ---: | ---: | ---: |
+| [Base model](mbpp_runs/20261127T154202.137530Z/report.html) | 204/500 (40.8%) | 0/500 (0%) | 0/500 |
+| [First LoRA](mbpp_runs/20261127T175514.492937Z/report.html) | 202/500 (40.4%) | 291/500 (58.2%) | 117/500 |
+| [Top-level print filter](mbpp_runs/print-filtered-20261129T143924.762166Z/report.html) | 198/500 (39.6%) | 175/500 (35.0%) | 68/500 |
+| [Strict AST filter](mbpp_runs/strict-ast-20261129T181243.618037Z/report.html) | 193/500 (38.6%) | 28/500 (5.6%) | 13/500 |
+
+Pass@1 measures the code tested after Markdown extraction. Raw Python measures the unmodified response and can include comments and example calls. The strict AST run above used Qwen's default training system message. The shared-system-prompt experiment has no completed MBPP result yet.
 
 ## License
 

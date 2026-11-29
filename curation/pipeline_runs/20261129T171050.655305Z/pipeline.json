@@ -1,0 +1,50 @@
+{
+  "pipeline_id": "20261129T171050.655305Z",
+  "cache_hit": true,
+  "timings": {
+    "total_elapsed_seconds": 61.952898147999804,
+    "stage_elapsed_seconds": {
+      "load_inputs": 10.012354521000816,
+      "contamination_filter": 0.3109994660007942,
+      "build_candidates": 4.031317793000198,
+      "raw_analysis": 37.760416719000204,
+      "prepare_analysis": 8.31014214500101,
+      "filter_analysis": 0.024357299000257626,
+      "sample_dataset": 0.0076837219967273995,
+      "write_artifacts": 1.4946492340022814
+    }
+  },
+  "datasets": {
+    "training": {
+      "name": "ise-uiuc/Magicoder-OSS-Instruct-75K",
+      "revision": "5f839b1f368a76b161028bb9edff055db34022b2",
+      "selection": {
+        "split": "train",
+        "filter": "lang == \"python\"",
+        "text_column": "problem",
+        "completion_column": "solution"
+      }
+    },
+    "reference": {
+      "name": "google-research-datasets/mbpp",
+      "revision": "4bb6404fdc6cacfda99d4ac4205087b89d32030c",
+      "selection": {
+        "config": "full",
+        "split": "test",
+        "text_column": "text"
+      }
+    }
+  },
+  "tokenizer": {
+    "name": "Qwen/Qwen2.5-1.5B-Instruct",
+    "revision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306"
+  },
+  "artifacts": {
+    "contamination": "contamination.json",
+    "raw_analysis": "raw_analysis.json",
+    "prepared_analysis": "prepared_analysis.json",
+    "filtered_analysis": "filtered.json",
+    "selection": "selection.json",
+    "sft_dataset": "sft.jsonl"
+  }
+}
