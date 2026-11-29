@@ -1,6 +1,5 @@
 import argparse
 import json
-from datetime import datetime, timezone
 from pathlib import Path
 
 import torch
@@ -9,17 +8,26 @@ from peft import LoraConfig, TaskType
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from trl import SFTConfig, SFTTrainer
 
-from project_config import MODEL_ID, MODEL_REVISION
+from project_config import MODEL_ID, MODEL_REVISION, SYSTEM_PROMPT
+from run_naming import make_run_id, parse_run_kind
 
 
-DEFAULT_DATASET_PATH = Path("pipeline_runs/20261125T111027.671691Z/sft.jsonl")
+DEFAULT_DATASET_PATH = Path("curation/pipeline_runs/20261125T111027.671691Z/sft.jsonl")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Fine-tune Qwen on the prepared Python SFT dataset.")
     parser.add_argument("--dataset-path", type=Path, default=DEFAULT_DATASET_PATH)
     parser.add_argument("--smoke-test", action="store_true", help="Run 10 optimizer steps instead of one epoch.")
+    parser.add_argument("--kind", type=parse_run_kind, help="Short folder prefix. Defaults to train or smoke.")
+    parser.add_argument("--max-length", type=int, default=1024, help="Maximum tokens per training example.")
+    parser.add_argument(
+        "--add-system-prompt", action="store_true",
+        help="Use the shared MBPP system prompt for every example.",
+    )
     args = parser.parse_args()
+    if args.max_length < 1:
+        parser.error("--max-length must be a positive integer.")
     if not args.dataset_path.is_file():
         parser.error(f"Dataset file does not exist: {args.dataset_path}")
     if not torch.cuda.is_available():
@@ -30,6 +38,16 @@ def main():
     split_seed = 42
     if len(dataset) <= validation_size:
         parser.error(f"The dataset must contain more than {validation_size} rows for the validation split.")
+    if args.add_system_prompt:
+        system_message = {"role": "system", "content": SYSTEM_PROMPT}
+
+        def add_system_prompt(row):
+            prompt = row["prompt"]
+            if prompt and prompt[0]["role"] == "system":
+                prompt = prompt[1:]
+            return {"prompt": [system_message, *prompt]}
+
+        dataset = dataset.map(add_system_prompt, desc="Setting shared system prompt")
     splits = dataset.train_test_split(test_size=validation_size, seed=split_seed)
 
     tokenizer = AutoTokenizer.from_pretrained(
@@ -43,7 +61,8 @@ def main():
         device_map=0,
     )
 
-    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+    kind = args.kind or ("smoke" if args.smoke_test else "train")
+    run_id = make_run_id(kind)
     run_dir = Path("training_runs") / run_id
     sft_config = SFTConfig(
         output_dir=str(run_dir),
@@ -52,7 +71,7 @@ def main():
         gradient_accumulation_steps=1,
         num_train_epochs=1,
         max_steps=10 if args.smoke_test else -1,
-        max_length=1024,
+        max_length=args.max_length,
         completion_only_loss=True,
         bf16=True,
         optim="adamw_torch",
@@ -85,7 +104,9 @@ def main():
         if isinstance(value, set):
             lora_settings[key] = sorted(value)
     run_config = {
+        "kind": kind,
         "dataset_path": str(args.dataset_path.resolve()),
+        "system_prompt_override": SYSTEM_PROMPT if args.add_system_prompt else None,
         "split_seed": split_seed,
         "train_size": len(splits["train"]),
         "validation_size": validation_size,

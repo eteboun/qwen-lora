@@ -11,7 +11,7 @@ from peft import LoraConfig, TaskType
 from transformers import AutoModelForCausalLM, AutoTokenizer, TrainerCallback
 from trl import SFTConfig, SFTTrainer
 
-from memory import GibMemoryUsage, measure_memory
+from memory.memory import GibMemoryUsage, measure_memory
 from project_config import MODEL_ID, MODEL_REVISION
 from report import write_memory_profile_report
 
@@ -194,7 +194,7 @@ def main():
     parser.add_argument(
         "--dataset-path",
         type=Path,
-        default=Path("pipeline_runs/20261125T111027.671691Z/sft.jsonl"),
+        default=Path("curation/pipeline_runs/20261125T111027.671691Z/sft.jsonl"),
         help="Source prompt-completion JSONL file (default: %(default)s).",
     )
     parser.add_argument(

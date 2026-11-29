@@ -65,6 +65,7 @@ class RowAnalysis:
     prompt_requests_markdown: bool
     explanation_request_match: str | None
     markdown_request_match: str | None
+    has_other_top_level_statement: bool = False
 
 
 @dataclass
@@ -104,33 +105,64 @@ def write_analysis_json(
         file.write("\n")
     return path
 
-
-def _is_python(text: str) -> bool:
+def _classify_python(text: str) -> str:
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", SyntaxWarning)
             tree = ast.parse(text)
             compile(tree, "<completion>", "exec")
-    except (SyntaxError, ValueError):
-        return False
-    return any(
-        not isinstance(statement, ast.Expr)
-        or not isinstance(statement.value, (ast.Name, ast.Constant))
+            
+    except SyntaxError:
+        return "none"
+
+    if all(
+        isinstance(statement, ast.Expr)
+        and isinstance(statement.value, (ast.Name, ast.Constant))
         for statement in tree.body
+    ):
+        return "no-code"
+
+    for statement in tree.body:
+        if not isinstance(
+            statement,
+            (ast.ImportFrom, ast.Import,
+                ast.FunctionDef, ast.AsyncFunctionDef,
+                ast.ClassDef)
+        ):
+            return "other-top-level-statement"
+
+    return "valid"
+
+
+def classify_completion_format(text: str) -> tuple[str, bool]:
+    stripped_text = text.strip()
+    blocks = list(PYTHON_FENCE.finditer(stripped_text))
+    candidates = [
+        block["code"] for block in blocks
+    ] if blocks else [text]
+
+    candidate_tags = [
+        _classify_python(candidate) 
+        for candidate in candidates
+    ]
+    has_other_top_level_statement = any(
+        tag == "other-top-level-statement"
+        for tag in candidate_tags
     )
+    if any(
+        tag in ("none", "no-code") 
+        for tag in candidate_tags
+    ):
+        return "other", has_other_top_level_statement
 
-
-def classify_completion_format(text: str) -> str:
-    fenced_text = text.strip()
-    blocks = list(PYTHON_FENCE.finditer(fenced_text))
     if not blocks:
-        return "raw_python" if _is_python(text) else "other"
-    if not all(_is_python(block["code"]) for block in blocks):
-        return "other"
-    if PYTHON_FENCE.sub("", fenced_text).strip():
-        return "code_with_explanation"
-    return "single_markdown_python" if len(blocks) == 1 else "other"
-
+        return "raw_python", has_other_top_level_statement
+    
+    if PYTHON_FENCE.sub("", stripped_text).strip():
+        return "code_with_explanation", has_other_top_level_statement
+    
+    completion_format = "single_markdown_python" if len(blocks) == 1 else "other"
+    return completion_format, has_other_top_level_statement
 
 def _summarize(lengths: list[int]) -> TokenSummary | None:
     if not lengths:
@@ -179,6 +211,10 @@ def analyze_rows(dataset, tokenizer) -> list[RowAnalysis]:
     rows = []
     for batch in batched(dataset, 128):
         prompts = ["\n".join(message["content"] for message in row["prompt"]) for row in batch]
+        user_prompts = [
+            "\n".join(message["content"] for message in row["prompt"] if message["role"] == "user")
+            for row in batch
+        ]
         completions = ["\n".join(message["content"] for message in row["completion"]) for row in batch]
         conversations = [row["prompt"] + row["completion"] for row in batch]
         prompt_ids = tokenizer(prompts, add_special_tokens=False, truncation=False, verbose=False)["input_ids"]
@@ -187,15 +223,17 @@ def analyze_rows(dataset, tokenizer) -> list[RowAnalysis]:
             conversations, tokenize=True, return_dict=True, truncation=False,
         )["input_ids"]
         for row, prompt, completion, chat, prompt_text, text in zip(
-            batch, prompt_ids, completion_ids, chat_ids, prompts, completions, strict=True,
+            batch, prompt_ids, completion_ids, chat_ids, user_prompts, completions, strict=True,
         ):
             explanation, markdown = _prompt_requests(prompt_text)
+            completion_format, has_other_top_level_statement = classify_completion_format(text)
             rows.append(RowAnalysis(
                 source_index=row["source_index"],
                 prompt_tokens=len(prompt),
                 completion_tokens=len(completion),
                 total_tokens=len(chat),
-                completion_format=classify_completion_format(text),
+                completion_format=completion_format,
+                has_other_top_level_statement=has_other_top_level_statement,
                 starts_with_markdown=bool(FENCE_START.match(text.lstrip())),
                 prompt_requests_explanation=explanation is not None,
                 prompt_requests_markdown=markdown is not None,
@@ -221,3 +259,4 @@ def summarize_analysis(rows: list[RowAnalysis]) -> DataAnalysis:
         prompt_explanation_request_count=sum(row.prompt_requests_explanation for row in rows),
         prompt_markdown_request_count=sum(row.prompt_requests_markdown for row in rows),
     )
+    

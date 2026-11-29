@@ -3,7 +3,7 @@ from dataclasses import asdict, dataclass
 from os.path import relpath
 from pathlib import Path
 
-from analyze_data import COMPLETION_FORMATS, DataAnalysis, RowAnalysis
+from curation.analyze_data import COMPLETION_FORMATS, DataAnalysis, RowAnalysis
 
 
 @dataclass
@@ -11,6 +11,7 @@ class FilteredAnalysis:
     criteria: dict[str, int | bool | str | None]
     input_count: int
     rows: list[RowAnalysis]
+    other_top_level_statement_rejected_count: int = 0
 
     @property
     def matched_count(self) -> int:
@@ -25,6 +26,7 @@ def filter_analysis(
     prompt_requests_explanation: bool | None = None,
     prompt_requests_markdown: bool | None = None,
     completion_format: str | None = None,
+    exclude_other_top_level_statement: bool = False,
 ) -> FilteredAnalysis:
     """Apply optional criteria to an analysis without retokenizing."""
     if token_budget is not None and token_budget < 1:
@@ -45,10 +47,18 @@ def filter_analysis(
         if (token_budget is None or row.total_tokens <= token_budget)
         and all(getattr(row, key) == value for key, value in active.items())
     ]
+    before_top_level_filter = len(matched)
+    if exclude_other_top_level_statement:
+        matched = [row for row in matched if not row.has_other_top_level_statement]
     return FilteredAnalysis(
-        criteria={"token_budget": token_budget, **criteria},
+        criteria={
+            "token_budget": token_budget,
+            **criteria,
+            "exclude_other_top_level_statement": True if exclude_other_top_level_statement else None,
+        },
         input_count=len(rows),
         rows=matched,
+        other_top_level_statement_rejected_count=before_top_level_filter - len(matched),
     )
 
 

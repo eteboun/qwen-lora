@@ -4,7 +4,7 @@ from os.path import relpath
 from pathlib import Path
 from random import Random
 
-from filter_analysis import FilteredAnalysis
+from curation.filter_analysis import FilteredAnalysis
 
 
 @dataclass

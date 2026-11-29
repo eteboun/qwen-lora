@@ -1,5 +1,6 @@
 import argparse
 import json
+from dataclasses import asdict
 from html import escape
 from os.path import relpath
 from pathlib import Path
@@ -51,10 +52,17 @@ def render_example(example):
     passed = example["passed"]
     input_ids = example["input_token_ids"]
     output_ids = example["output_token_ids"]
-    format_suffix = ""
-    if "completion_format" in example:
-        format_label = COMPLETION_FORMAT_LABELS[example["completion_format"]]
-        format_suffix = f" · {escape(format_label)}"
+    format_label = COMPLETION_FORMAT_LABELS[example["completion_format"]]
+    categories = [
+        (label, "Yes" if example[key] else "No")
+        for key, label in (
+            ("starts_with_markdown", "Starts with Markdown"),
+            ("has_other_top_level_statement", "Other top-level statement"),
+            ("prompt_requests_explanation", "Requests explanation"),
+            ("prompt_requests_markdown", "Requests Markdown"),
+        )
+    ]
+    category_summary = " · ".join(f"{label}: {value}" for label, value in categories)
     sections = []
     if "system_prompt" in example:
         sections.append(details("System prompt", example["system_prompt"]))
@@ -74,11 +82,45 @@ def render_example(example):
       <h3>MBPP {escape(str(example["task_id"]))}
         <span class="{'passed' if passed else 'failed'}">{'PASS' if passed else 'FAIL'}</span>
       </h3>
-      <p>{len(input_ids)} input tokens · {len(output_ids)} output tokens{format_suffix}</p>
+      <p>{len(input_ids)} input tokens · {len(output_ids)} output tokens</p>
+      <p><strong>{escape(format_label)}</strong> · {category_summary}</p>
       {render_tests(example)}
       {''.join(sections)}
     </article>
     """
+
+
+def _summarize_mbpp_examples(examples: list[dict]) -> dict:
+    from curation.analyze_data import (
+        FENCE_START, RowAnalysis, _prompt_requests, classify_completion_format, summarize_analysis,
+    )
+
+    rows = []
+    for example in examples:
+        answer = example["output_text"]
+        completion_format, has_other_top_level_statement = classify_completion_format(answer)
+        example.setdefault("completion_format", completion_format)
+        example["has_other_top_level_statement"] = has_other_top_level_statement
+        example.setdefault("starts_with_markdown", bool(FENCE_START.match(answer.lstrip())))
+        explanation, markdown = _prompt_requests(example["prompt"])
+        example["prompt_requests_explanation"] = explanation is not None
+        example["prompt_requests_markdown"] = markdown is not None
+        prompt_tokens = len(example["input_token_ids"])
+        completion_tokens = len(example["output_token_ids"])
+        rows.append(RowAnalysis(
+            source_index=example["task_id"],
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=prompt_tokens + completion_tokens,
+            completion_format=example["completion_format"],
+            starts_with_markdown=example["starts_with_markdown"],
+            prompt_requests_explanation=example["prompt_requests_explanation"],
+            prompt_requests_markdown=example["prompt_requests_markdown"],
+            explanation_request_match=explanation,
+            markdown_request_match=markdown,
+            has_other_top_level_statement=has_other_top_level_statement,
+        ))
+    return asdict(summarize_analysis(rows))
 
 
 def write_report(run_dir):
@@ -88,28 +130,12 @@ def write_report(run_dir):
     if examples_path.exists():
         with examples_path.open(encoding="utf-8") as results:
             examples = [json.loads(line) for line in results if line.strip()]
+    analysis = _summarize_mbpp_examples(examples)
 
     summary_path = run_dir / "summary.json"
-    format_overview = ""
     if summary_path.exists():
         summary = read_json(summary_path)
         score = f'{summary["pass_at_1"]:.1%} pass@1 · {summary["passed"]}/{summary["total"]} passed'
-        if "completion_formats" in summary:
-            counts = [
-                (COMPLETION_FORMAT_LABELS[name], count)
-                for name, count in summary["completion_formats"].items()
-            ]
-            counts.append(("Starts with a Markdown fence", summary["starts_with_markdown_count"]))
-            format_rows = "".join(
-                f'<tr><th scope="row">{escape(label)}</th><td>{count:,}</td>'
-                f'<td>{count / summary["total"]:.1%}</td></tr>'
-                for label, count in counts
-            )
-            format_overview = (
-                '<h2>Response formats</h2><table><thead><tr><th scope="col">Measure</th>'
-                '<th scope="col">Count</th><th scope="col">Share</th></tr></thead>'
-                f'<tbody>{format_rows}</tbody></table>'
-            )
     else:
         passed = sum(example["passed"] for example in examples)
         score = f'Incomplete run · {passed} passed · {len(examples)}/{config["num_examples"]} evaluated'
@@ -118,53 +144,21 @@ def write_report(run_dir):
     title = "MBPP trained model evaluation" if config.get("run_kind") == "sft" else "MBPP baseline"
     note = config.get("note", "").strip()
     note_html = f'<p class="run-note">{escape(note)}</p>' if note else ""
-    report = f"""<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{title} · {escape(run_dir.name)}</title>
-  <style>
-    :root {{ color-scheme: light dark; font-family: system-ui, sans-serif; }}
-    body {{ max-width: 58rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }}
-    header p, article p {{ margin: .4rem 0; }}
-    .run-note {{ font-size: 1.15rem; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }}
-    h1, h2, h3 {{ line-height: 1.2; }}
-    article {{ border: 1px solid GrayText; border-radius: .6rem; margin: 1rem 0; padding: .9rem; }}
-    article h3 {{ margin: 0; }}
-    details {{ margin-top: .55rem; }}
-    summary {{ cursor: pointer; }}
-    pre {{ padding: .75rem; background: color-mix(in srgb, CanvasText 7%, Canvas);
-           white-space: pre-wrap; overflow-wrap: anywhere; }}
-    table {{ width: 100%; border-collapse: collapse; margin: .8rem 0; }}
-    th, td {{ border-bottom: 1px solid GrayText; padding: .4rem; text-align: left;
-             vertical-align: top; overflow-wrap: anywhere; }}
-    td {{ font-family: monospace; }}
-    .passed, .failed {{ font-size: .8rem; margin-left: .4rem; padding: .2rem .45rem; border-radius: .3rem; }}
-    .passed {{ background: #d3eedc; color: #174a2a; }}
-    .failed {{ background: #f9dddd; color: #7c2020; }}
-  </style>
-</head>
-<body>
-<header>
-  <h1>{title}</h1>
-  {note_html}
-  <p><strong>{escape(score)}</strong></p>
-  <p>{escape(config["model_id"])} · {escape(dataset["id"])} · {escape(dataset["config"])} / {escape(dataset["split"])}</p>
-  <p>Run: <time>{escape(run_dir.name)}</time></p>
-</header>
-<main>
-  {format_overview}
-  {details("Run configuration", json.dumps(config, indent=2, ensure_ascii=False))}
-  <h2>Evaluated examples</h2>
-  {''.join(render_example(example) for example in examples) or '<p>No examples recorded yet.</p>'}
-</main>
-</body>
-</html>
-"""
-    output_path = run_dir / "report.html"
-    output_path.write_text(report, encoding="utf-8")
-    return output_path
+    context = (
+        f'{note_html}<p><strong>{escape(score)}</strong></p>'
+        f'<p>{escape(config["model_id"])} · {escape(dataset["id"])} · '
+        f'{escape(dataset["config"])} / {escape(dataset["split"])}</p>'
+        f'<p>Run <time>{escape(run_dir.name)}</time></p>'
+    )
+    task_details = "".join(render_example(example) for example in examples) or "<p>No examples recorded yet.</p>"
+    extra = (
+        details("Run configuration", json.dumps(config, indent=2, ensure_ascii=False))
+        + "<h2>Evaluated examples</h2>"
+        + task_details
+    )
+    return _write_dataset_analysis_report(
+        run_dir / "report.html", analysis, title=title, context=context, extra=extra,
+    )
 
 
 def render_dataset_metadata(datasets):
@@ -245,13 +239,15 @@ def write_contamination_report(
         for role in ("training", "reference")
     }
     pipeline_path = run_dir / "pipeline.json"
+    pipeline = {}
     if pipeline_path.is_file():
-        datasets = read_json(pipeline_path)["datasets"]
+        pipeline = read_json(pipeline_path)
+        datasets = pipeline["datasets"]
     score_datasets = datasets
     scoring_hash = log.get("scoring_hash")
     score_path = run_dir / "scores.html"
     if scoring_hash:
-        from score_cache import SCORE_CACHE_DIR, read_scores
+        from curation.score_cache import SCORE_CACHE_DIR, read_scores
 
         score_path = SCORE_CACHE_DIR / scoring_hash / "report.html"
         if scores is None and not score_path.is_file() and training_texts is not None and reference is not None:
@@ -280,16 +276,20 @@ def write_contamination_report(
         href = quote(relpath(score_path, run_dir))
         score_link = f'<p><a href="{href}">View top similarity matches</a></p>'
     cache_info = ""
-    if "cache_hit" in log:
+    cache_metadata = pipeline if "cache_hit" in pipeline else log
+    if "cache_hit" in cache_metadata:
+        cache_hit = cache_metadata["cache_hit"]
         cache_status = {
             True: "Reused cached scores",
             False: "Computed and cached scores",
             None: "Computed scores without caching",
-        }[log["cache_hit"]]
+        }[cache_hit]
         cache_key = f" · <code>{escape(scoring_hash)}</code>" if scoring_hash else ""
-        generation_time = log.get("score_generation_elapsed_seconds") if not log["cache_hit"] else None
+        generation_time = log.get("score_generation_elapsed_seconds") if not cache_hit else None
         duration = f" · {generation_time:.4f} s score generation" if generation_time is not None else ""
         cache_info = f"<p>{cache_status}{cache_key}{duration}</p>"
+    elif scoring_hash:
+        cache_info = f"<p>Scoring hash <code>{escape(scoring_hash)}</code></p>"
     steps = log["steps"]
     elapsed = log.get("elapsed_seconds")
     reference_count = log.get("reference_count")
@@ -389,6 +389,18 @@ def write_analysis_report(analysis_path: Path) -> Path:
         else:
             contamination_line = f"<p>Contamination run <code>{escape(run_id)}</code></p>"
 
+    source_line = f"<p>Source <code>{escape(str(source))}</code></p>" if source is not None else ""
+    tokenizer_line = f"<p>Tokenizer <code>{escape(tokenizer_id)}</code></p>" if tokenizer_id else ""
+    output_path = analysis_path.with_suffix(".html") if pipeline_id is not None else run_dir / "report.html"
+    return _write_dataset_analysis_report(
+        output_path, analysis, title="Python dataset analysis",
+        context=source_line + tokenizer_line + contamination_line,
+    )
+
+
+def _write_dataset_analysis_report(
+    output_path: Path, analysis: dict, *, title: str, context: str = "", extra: str = "",
+) -> Path:
     token_rows = []
     for name, summary in analysis["token_lengths"].items():
         cells = (
@@ -406,19 +418,25 @@ def write_analysis_report(analysis_path: Path) -> Path:
         ("Prompt requests an explanation", analysis["prompt_explanation_request_count"]),
         ("Prompt requests Markdown", analysis["prompt_markdown_request_count"]),
     ])
-    count_rows = "".join(
-        f'<tr><th scope="row">{escape(label)}</th><td>{count:,}</td></tr>' for label, count in counts
-    )
-    source_line = f"<p>Source <code>{escape(str(source))}</code></p>" if source is not None else ""
-    tokenizer_line = f"<p>Tokenizer <code>{escape(tokenizer_id)}</code></p>" if tokenizer_id else ""
+    rows = analysis["rows"]
+    for key, label in (
+        ("has_other_top_level_statement", "Completion contains other top-level statements"),
+        ("has_top_level_print", "Completion contains top-level print"),
+    ):
+        if all(key in row for row in rows) and (rows or key == "has_other_top_level_statement"):
+            counts.append((label, sum(row[key] for row in rows)))
+    count_rows = []
+    for label, count in counts:
+        count_text = "Unavailable" if count is None else f"{count:,}"
+        share = f"{count / len(rows):.1%}" if rows and count is not None else "—"
+        count_rows.append(f'<tr><th scope="row">{escape(label)}</th><td>{count_text}</td><td>{share}</td></tr>')
 
-    output_path = analysis_path.with_suffix(".html") if pipeline_id is not None else run_dir / "report.html"
     output_path.write_text(f"""<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Python dataset analysis</title>
+  <title>{escape(title)}</title>
   <style>
     :root {{ color-scheme: light dark; font-family: system-ui, sans-serif; }}
     body {{ max-width: 52rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }}
@@ -427,15 +445,24 @@ def write_analysis_report(analysis_path: Path) -> Path:
     th, td {{ border-bottom: 1px solid GrayText; padding: .45rem; text-align: right; }}
     th:first-child {{ text-align: left; }}
     .table-wrap {{ overflow-x: auto; }}
+    .run-note {{ font-size: 1.15rem; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }}
+    article {{ border: 1px solid GrayText; border-radius: .6rem; margin: 1rem 0; padding: .9rem; }}
+    article h3 {{ margin: 0; }}
+    article th, article td {{ text-align: left; vertical-align: top; overflow-wrap: anywhere; }}
+    details {{ margin-top: .55rem; }}
+    summary {{ cursor: pointer; }}
+    pre {{ padding: .75rem; background: color-mix(in srgb, CanvasText 7%, Canvas);
+           white-space: pre-wrap; overflow-wrap: anywhere; }}
+    .passed, .failed {{ font-size: .8rem; margin-left: .4rem; padding: .2rem .45rem; border-radius: .3rem; }}
+    .passed {{ background: #d3eedc; color: #174a2a; }}
+    .failed {{ background: #f9dddd; color: #7c2020; }}
   </style>
 </head>
 <body>
 <main>
-  <h1>Python dataset analysis</h1>
-  <p><strong>{len(analysis["rows"]):,} examples</strong></p>
-  {source_line}
-  {tokenizer_line}
-  {contamination_line}
+  <h1>{escape(title)}</h1>
+  <p><strong>{len(rows):,} examples</strong></p>
+  {context}
   <h2>Token lengths</h2>
   <div class="table-wrap"><table>
     <thead><tr><th scope="col">Text</th><th scope="col">Median</th><th scope="col">P95</th>
@@ -444,9 +471,10 @@ def write_analysis_report(analysis_path: Path) -> Path:
   </table></div>
   <h2>Completion formats and prompt requests</h2>
   <table>
-    <thead><tr><th scope="col">Measure</th><th scope="col">Count</th></tr></thead>
-    <tbody>{count_rows}</tbody>
+    <thead><tr><th scope="col">Measure</th><th scope="col">Count</th><th scope="col">Share</th></tr></thead>
+    <tbody>{''.join(count_rows)}</tbody>
   </table>
+  {extra}
 </main>
 </body>
 </html>
@@ -455,9 +483,19 @@ def write_analysis_report(analysis_path: Path) -> Path:
 
 
 def write_filtered_analysis_report(run_dir: Path, *, html_name: str = "report.html") -> Path:
-    """Render a limited preview from a saved filtered analysis."""
+    """Render an aggregate analysis of all matching rows."""
+    from curation.analyze_data import RowAnalysis, summarize_analysis
+
     result = read_json(run_dir / "filtered.json")
-    rows = result["rows"][:result["html_upper_bound"]]
+    analyzed_rows = []
+    for row in result["rows"]:
+        row_data = row.copy()
+        row_data.pop("has_top_level_print", None)
+        if "source_index" not in row_data:
+            row_data["source_index"] = row_data.pop("index")
+        analyzed_rows.append(RowAnalysis(**row_data))
+    analysis = asdict(summarize_analysis(analyzed_rows))
+    analysis["rows"] = result["rows"]
     source = Path(result["source_analysis"])
     summary_path = source.with_suffix(".html") if result.get("pipeline_id") else source.with_name("report.html")
     analysis_link = ""
@@ -469,61 +507,27 @@ def write_filtered_analysis_report(run_dir: Path, *, html_name: str = "report.ht
         f"{escape(name.replace('_', ' ').capitalize())} <strong>{escape(str(value))}</strong>"
         for name, value in result["criteria"].items() if value is not None
     ) or "All rows"
+    exclusion_summary = ""
+    for key, label in (
+        ("other_top_level_statement", "Other top-level statements"),
+        ("top_level_print", "Top-level print"),
+    ):
+        if result["criteria"].get(f"exclude_{key}"):
+            rejected = result[f"{key}_rejected_count"]
+            before_filter = result["matched_count"] + rejected
+            exclusion_summary += (
+                f"<p>{label} excluded {rejected:,} of {before_filter:,} rows "
+                "that met the other criteria.</p>"
+            )
 
-    fields = (
-        ("source_index", "Source index"), ("prompt_tokens", "Prompt tokens"),
-        ("completion_tokens", "Completion tokens"), ("total_tokens", "Total tokens"),
-        ("completion_format", "Completion format"), ("starts_with_markdown", "Starts with Markdown"),
-        ("prompt_requests_explanation", "Requests explanation"),
-        ("prompt_requests_markdown", "Requests Markdown"),
+    context = (
+        f'{analysis_link}<p>{criteria}</p>{exclusion_summary}'
+        f'<p>{result["matched_count"]:,} of {result["input_count"]:,} rows matched.</p>'
     )
-    headings = "".join(f'<th scope="col">{label}</th>' for _, label in fields)
-    table_rows = []
-    for row in rows:
-        cells = []
-        for key, _ in fields:
-            value = row.get("source_index", row.get("index")) if key == "source_index" else row[key]
-            text = ("Yes" if value else "No") if isinstance(value, bool) else str(value)
-            evidence_key = {
-                "prompt_requests_explanation": "explanation_request_match",
-                "prompt_requests_markdown": "markdown_request_match",
-            }.get(key)
-            evidence = row.get(evidence_key) if evidence_key else None
-            if evidence:
-                text += f" · {evidence}"
-            cells.append(f"<td>{escape(text)}</td>")
-        table_rows.append(f"<tr>{''.join(cells)}</tr>")
-    output = run_dir / html_name
-    output.write_text(f"""<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Filtered Python dataset analysis</title>
-  <style>
-    :root {{ color-scheme: light dark; font-family: system-ui, sans-serif; }}
-    body {{ max-width: 74rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }}
-    .table-wrap {{ overflow-x: auto; }}
-    table {{ width: 100%; border-collapse: collapse; }}
-    th, td {{ padding: .45rem; border-bottom: 1px solid GrayText; text-align: left; vertical-align: top; }}
-  </style>
-</head>
-<body>
-<main>
-  <h1>Filtered Python dataset analysis</h1>
-  {analysis_link}
-  <p>{criteria}</p>
-  <p><strong>{result["matched_count"]:,} of {result["input_count"]:,} rows matched.</strong>
-    Showing {len(rows):,} in source order.</p>
-  <div class="table-wrap"><table>
-    <thead><tr>{headings}</tr></thead>
-    <tbody>{''.join(table_rows)}</tbody>
-  </table></div>
-</main>
-</body>
-</html>
-""", encoding="utf-8")
-    return output
+    return _write_dataset_analysis_report(
+        run_dir / html_name, analysis, title="Filtered Python dataset analysis",
+        context=context,
+    )
 
 
 def write_selection_report(run_dir: Path) -> Path:

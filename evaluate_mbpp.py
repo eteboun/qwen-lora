@@ -1,33 +1,27 @@
 import argparse
 import ast
 import json
-import re
 import shutil
 import subprocess
 from collections import Counter
 from copy import deepcopy
-from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig
 
-from analyze_data import COMPLETION_FORMATS, FENCE_START, classify_completion_format
+from curation.analyze_data import COMPLETION_FORMATS, FENCE_START, PYTHON_FENCE, classify_completion_format
 from dataset_loader import load_mbpp_dataset
-from project_config import MBPP_REVISION, MODEL_ID, MODEL_REVISION
+from project_config import MBPP_REVISION, MODEL_ID, MODEL_REVISION, SYSTEM_PROMPT
 from report import MBPP_RUNS_DIR, write_report
+from run_naming import make_run_id, parse_run_kind
 
 
 DOCKER_IMAGE = "python:3.14-slim"
 SANDBOX_TIMEOUT = 15
 TESTS_PASSED = 42
 TEST_RUNNER_PATH = Path(__file__).resolve().with_name("mbpp_test_runner.py")
-
-SYSTEM_PROMPT = """You are a Python programming assistant.
-Write correct, executable Python code that solves the given task.
-Return only Python source code.
-Do not include Markdown code fences, explanations, tests, example calls, or print statements."""
 
 USER_PROMPT_TEMPLATE = """Task:
 {problem_description}
@@ -137,7 +131,8 @@ def generate_solution(model, tokenizer, example, generation_config: GenerationCo
     input_token_ids = inputs["input_ids"][0].tolist()
     output_token_ids = output[0, len(input_token_ids):].tolist()
     answer = tokenizer.decode(output_token_ids, skip_special_tokens=True)
-    blocks = re.findall(r"```(?:python|py)?[ \t]*\r?\n(.*?)```", answer, re.DOTALL | re.IGNORECASE)
+    completion_format, has_other_top_level_statement = classify_completion_format(answer)
+    blocks = [block["code"] for block in PYTHON_FENCE.finditer(answer.strip())]
     return {
         "task_id": example["task_id"],
         "system_prompt": SYSTEM_PROMPT,
@@ -145,7 +140,8 @@ def generate_solution(model, tokenizer, example, generation_config: GenerationCo
         "input_token_ids": input_token_ids,
         "output_token_ids": output_token_ids,
         "output_text": answer,
-        "completion_format": classify_completion_format(answer),
+        "completion_format": completion_format,
+        "has_other_top_level_statement": has_other_top_level_statement,
         "starts_with_markdown": bool(FENCE_START.match(answer.lstrip())),
         "solution": "\n\n".join(blocks) if blocks else answer.strip(),
         "reference_solution": example["code"],
@@ -159,6 +155,9 @@ def main():
     )
     parser.add_argument(
         "--note", default="", help="Free-form note shown at the top of the HTML report.",
+    )
+    parser.add_argument(
+        "--kind", type=parse_run_kind, help="Short folder prefix. Defaults to baseline or sft.",
     )
     checkpoint = parser.add_mutually_exclusive_group()
     checkpoint.add_argument("--adapter", type=Path, help="Local PEFT LoRA adapter directory.")
@@ -218,13 +217,14 @@ def main():
         pad_token_id=tokenizer.eos_token_id,
     )
 
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
     run_kind = "sft" if args.adapter is not None or args.model_path is not None else "baseline"
-    run_dir = MBPP_RUNS_DIR / timestamp
+    kind = args.kind or run_kind
+    run_dir = MBPP_RUNS_DIR / make_run_id(kind)
     run_dir.mkdir(parents=True)
 
     config = {
         "note": args.note,
+        "kind": kind,
         "run_kind": run_kind,
         "model_id": model_source,
         "model_revision": model_revision,
