@@ -3,3 +3,5 @@ __pycache__/
 /.idea/
 /.vscode/
 /archive/
+/training_runs/*/adapter/
+/trainer_output/

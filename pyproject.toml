@@ -1,0 +1,20 @@
+[project]
+name = "qwen-lora"
+version = "0.1.0"
+description = "Python SFT data curation, LoRA training, and MBPP evaluation for Qwen2.5."
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "accelerate==1.16.0",
+    "datasets==5.2.0",
+    "numpy==2.5.5",
+    "peft==0.22.0",
+    "scikit-learn==1.9.1",
+    "scipy==1.18.1",
+    "sentence-transformers==6.3.0",
+    "torch==2.14.1",
+    "transformers==5.23.0",
+    "trl==1.19.0",
+]
+
+[tool.uv]
+package = false
