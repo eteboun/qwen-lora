@@ -92,7 +92,7 @@ Start Docker and make `python:3.14-slim` available locally before evaluating. Om
 
 ## Completed MBPP experiments
 
-All four runs used the same 500 MBPP tasks, evaluation prompts, and generation settings. Each adapter trained for one epoch. The training set and optimizer step count changed between curation conditions, so the table compares complete runs.
+All runs used the same 500 MBPP tasks, evaluation prompts, and generation settings. Each adapter trained for one epoch. The training set and optimizer step count changed between curation conditions. The final two runs used the same 4,138 examples, split seed, and 910 optimizer steps.
 
 | Run | Pass@1 | Raw Python | Raw Python and all tests passed |
 | --- | ---: | ---: | ---: |
@@ -100,8 +100,9 @@ All four runs used the same 500 MBPP tasks, evaluation prompts, and generation s
 | [First LoRA](mbpp_runs/20261127T175514.492937Z/report.html) | 202/500 (40.4%) | 291/500 (58.2%) | 117/500 |
 | [Top-level print filter](mbpp_runs/print-filtered-20261129T143924.762166Z/report.html) | 198/500 (39.6%) | 175/500 (35.0%) | 68/500 |
 | [Strict AST filter](mbpp_runs/strict-ast-20261129T181243.618037Z/report.html) | 193/500 (38.6%) | 28/500 (5.6%) | 13/500 |
+| [Strict AST with shared system prompt](mbpp_runs/strict-ast-system-20261129T191626.818281Z/report.html) | 186/500 (37.2%) | 500/500 (100%) | 186/500 |
 
-Pass@1 measures the code tested after Markdown extraction. Raw Python measures the unmodified response and can include comments and example calls. The strict AST run above used Qwen's default training system message. The shared-system-prompt experiment has no completed MBPP result yet.
+Pass@1 measures the code tested after Markdown extraction. Raw Python measures the unmodified response and can include comments and example calls. Using the shared system message during training raised raw Python responses from 28 to 500 and reduced the number of passed tasks from 193 to 186. Three responses in the shared-system run contained module-level statements outside the AST allowlist. [Training config](training_runs/strict-ast-system-20261129T185439.553854Z/config.json)
 
 ## License
 
