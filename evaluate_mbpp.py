@@ -110,12 +110,18 @@ def extract_signatures(reference_code, tests):
     return signatures
 
 
-def generate_solution(model, tokenizer, example, generation_config: GenerationConfig):
+def generate_solution(
+    model, tokenizer, example, generation_config: GenerationConfig, *, prompt_mode: str = "zero-shot",
+):
     signatures = extract_signatures(example["code"], example["test_list"])
     prompt = USER_PROMPT_TEMPLATE.format(
         problem_description=example["text"],
         function_signatures="\n".join(signatures),
     )
+    if prompt_mode == "one-example":
+        if not example["test_list"]:
+            raise ValueError(f'MBPP {example["task_id"]} has no standard test to show.')
+        prompt += f'\n\nExample test case:\n{example["test_list"][0]}'
     inputs = tokenizer.apply_chat_template(
         [
             {"role": "system", "content": SYSTEM_PROMPT},
@@ -158,6 +164,10 @@ def main():
     )
     parser.add_argument(
         "--kind", type=parse_run_kind, help="Short folder prefix. Defaults to baseline or sft.",
+    )
+    parser.add_argument(
+        "--prompt-mode", choices=("zero-shot", "one-example"), default="zero-shot",
+        help="Show the first standard test as an example in one-example mode.",
     )
     checkpoint = parser.add_mutually_exclusive_group()
     checkpoint.add_argument("--adapter", type=Path, help="Local PEFT LoRA adapter directory.")
@@ -226,6 +236,7 @@ def main():
         "note": args.note,
         "kind": kind,
         "run_kind": run_kind,
+        "prompt_mode": args.prompt_mode,
         "model_id": model_source,
         "model_revision": model_revision,
         "adapter_path": str(args.adapter.resolve()) if args.adapter is not None else None,
@@ -252,7 +263,7 @@ def main():
     starts_with_markdown_count = 0
     with (run_dir / "examples.jsonl").open("w", encoding="utf-8") as results:
         for example in examples:
-            record = generate_solution(model, tokenizer, example, generation_config)
+            record = generate_solution(model, tokenizer, example, generation_config, prompt_mode=args.prompt_mode)
             record.update(evaluate_tests(docker, record["solution"], example))
             results.write(json.dumps(record, ensure_ascii=False) + "\n")
             results.flush()

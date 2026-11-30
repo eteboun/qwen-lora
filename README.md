@@ -90,9 +90,19 @@ Start Docker and make `python:3.14-slim` available locally before evaluating. Om
   --adapter training_runs/<run>/adapter
 ```
 
+Use `--prompt-mode one-example` to append the first standard test case to each task's user prompt. The default `zero-shot` mode gives the task and required function signatures. Both modes run all standard tests, including the visible example. The mode is recorded in `config.json`.
+
+```bash
+.venv/bin/python evaluate_mbpp.py --prompt-mode one-example --kind baseline-one-example --limit 500
+.venv/bin/python evaluate_mbpp.py --prompt-mode one-example --kind strict-ast-system-one-example --limit 500 \
+  --adapter training_runs/<run>/adapter
+```
+
 ## Completed MBPP experiments
 
-All runs used the same 500 MBPP tasks, evaluation prompts, and generation settings. Each adapter trained for one epoch. The training set and optimizer step count changed between curation conditions. The final two runs used the same 4,138 examples, split seed, and 910 optimizer steps.
+### Zero-shot
+
+The runs below used the same 500 MBPP tasks, evaluation prompts, and generation settings. Each adapter trained for one epoch. The training set and optimizer step count changed between curation conditions. The two strict AST adapters used the same 4,138 examples, split seed, and 910 optimizer steps.
 
 | Run | Pass@1 | Raw Python | Raw Python and all tests passed |
 | --- | ---: | ---: | ---: |
@@ -103,6 +113,15 @@ All runs used the same 500 MBPP tasks, evaluation prompts, and generation settin
 | [Strict AST with shared system prompt](mbpp_runs/strict-ast-system-20261129T191626.818281Z/report.html) | 186/500 (37.2%) | 500/500 (100%) | 186/500 |
 
 Pass@1 measures the code tested after Markdown extraction. Raw Python measures the unmodified response and can include comments and example calls. Using the shared system message during training raised raw Python responses from 28 to 500 and reduced the number of passed tasks from 193 to 186. Three responses in the shared-system run contained module-level statements outside the AST allowlist. [Training config](training_runs/strict-ast-system-20261129T185439.553854Z/config.json)
+
+### One-example
+
+| Run | Pass@1 | Raw Python | Raw Python and all tests passed |
+| --- | ---: | ---: | ---: |
+| [Base model](mbpp_runs/baseline-one-example-20261130T063320.354676Z/report.html) | 230/500 (46.0%) | 0/500 (0%) | 0/500 |
+| [Strict AST with shared system prompt](mbpp_runs/strict-ast-system-one-example-20261130T070959.398967Z/report.html) | 234/500 (46.8%) | 500/500 (100%) | 234/500 |
+
+Showing one example raised Pass@1 by 5.2 percentage points for the base model and 9.6 points for the same LoRA adapter. The LoRA adapter passed four more tasks than the base model in one-example mode and returned raw Python on every task.
 
 ## License
 
