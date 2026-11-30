@@ -5,3 +5,4 @@ __pycache__/
 /archive/
 /training_runs/*/adapter/
 /trainer_output/
+/curation/pipeline_runs/*/sft.jsonl
