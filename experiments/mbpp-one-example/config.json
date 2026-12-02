@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "title": "MBPP one-example",
+  "methodology": "Generate one Python solution per task and evaluate all standard MBPP tests. Compare runs using the same prompt mode.",
+  "timestamp": "2026-12-02T17:52:17.683278+00:00"
+}

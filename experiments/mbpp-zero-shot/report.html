@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MBPP zero-shot</title>
+<style>
+  body { margin: 0; background: #f3f5fa; color: #17243a; font: 16px/1.55 system-ui, sans-serif; }
+  main { max-width: 75rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+  h1 { line-height: 1.15; margin: 0 0 .75rem; }
+  p { white-space: pre-wrap; }
+  .table-wrap { overflow-x: auto; border: 1px solid #dce3ef; border-radius: .75rem; }
+  table { border-collapse: collapse; width: 100%; background: #fff; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: .65rem .85rem; border-bottom: 1px solid #dce3ef; }
+  th { background: #192b47; color: #fff; }
+  td { white-space: pre-wrap; overflow-wrap: anywhere; }
+  tbody tr:last-child td { border-bottom: 0; }
+  a { color: #254c81; }
+</style>
+</head>
+<body>
+<main>
+  <h1>MBPP zero-shot</h1>
+  <p>Generate one Python solution per task and evaluate all standard MBPP tests. Compare runs using the same prompt mode.</p>
+  <div class="table-wrap">
+<table><thead><tr><th scope="col">Run</th><th scope="col">adapter_path</th><th scope="col">run_kind</th><th scope="col">source_run</th><th scope="col">Pass@1</th><th scope="col">Raw Python</th></tr></thead><tbody><tr><td><a href="benchmarks/baseline_20261127-154202-137530Z/report.html">baseline_20261127-154202-137530Z</a></td><td>null</td><td>baseline</td><td>archive/mbpp_runs/baseline-20261127T154202.137530Z</td><td>40.8%</td><td>0.0%</td></tr><tr><td><a href="benchmarks/strict-ast-system_20261129-191626-818281Z/report.html">strict-ast-system_20261129-191626-818281Z</a></td><td>/home/user/qwen-qlora/training_runs/strict-ast-system-20261129T185439.553854Z/adapter</td><td>sft</td><td>archive/mbpp_runs/strict-ast-system-20261129T191626.818281Z</td><td>37.2%</td><td>100.0%</td></tr></tbody></table>
+  </div>
+</main>
+</body>
+</html>

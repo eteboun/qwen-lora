@@ -84,7 +84,7 @@ The following experiment reuses the strict dataset and its split. `--add-system-
 
 Install Benchmark Framework into the same environment with `uv pip install --python .venv/bin/python -e /path/to/benchmark_framework`. Start Docker and make `python:3.14-slim` available locally before evaluating. Use `--adapter` for a LoRA adapter, `--model-path` for a full local checkpoint, or omit both for the base model. Use `--limit 5` for a smoke test.
 
-Evaluations save each completed task to `experiments/mbpp/benchmarks/<run>/result.json` by default. If interrupted, completed task records remain on disk. The final summary and run HTML are written when all tasks finish. The experiment's `report.html` compares completed runs. Use `--experiment-dir` to group runs separately, for example by prompt mode. The historical reports linked below use the earlier `mbpp_runs/` layout.
+Evaluations save each completed task to `experiments/mbpp/benchmarks/<run>/result.json` by default. If interrupted, completed task records remain on disk. The final summary and run HTML are written when all tasks finish. The experiment's `report.html` compares completed runs. Use `--experiment-dir` to group runs separately, for example by prompt mode. The completed runs below are available in the [zero-shot experiment](experiments/mbpp-zero-shot/report.html) and the [one-example experiment](experiments/mbpp-one-example/report.html). Original run files are stored in the local archive.
 
 ```bash
 .venv/bin/python evaluate_mbpp.py --kind baseline --limit 500
@@ -104,15 +104,12 @@ Use `--prompt-mode one-example` to append the first standard test case to each t
 
 ### Zero-shot
 
-The runs below used the same 500 MBPP tasks, evaluation prompts, and generation settings. Each adapter trained for one epoch. The training set and optimizer step count changed between curation conditions. The two strict AST adapters used the same 4,138 examples, split seed, and 910 optimizer steps.
+These runs used the same 500 MBPP tasks, evaluation prompts, and generation settings. The adapter trained for one epoch with the evaluation system prompt.
 
 | Run | Pass@1 | Raw Python | Raw Python and all tests passed |
 | --- | ---: | ---: | ---: |
-| [Base model](mbpp_runs/20261127T154202.137530Z/report.html) | 204/500 (40.8%) | 0/500 (0%) | 0/500 |
-| [First LoRA](mbpp_runs/20261127T175514.492937Z/report.html) | 202/500 (40.4%) | 291/500 (58.2%) | 117/500 |
-| [Top-level print filter](mbpp_runs/print-filtered-20261129T143924.762166Z/report.html) | 198/500 (39.6%) | 175/500 (35.0%) | 68/500 |
-| [Strict AST filter](mbpp_runs/strict-ast-20261129T181243.618037Z/report.html) | 193/500 (38.6%) | 28/500 (5.6%) | 13/500 |
-| [Strict AST with shared system prompt](mbpp_runs/strict-ast-system-20261129T191626.818281Z/report.html) | 186/500 (37.2%) | 500/500 (100%) | 186/500 |
+| [Base model](experiments/mbpp-zero-shot/benchmarks/baseline_20261127-154202-137530Z/report.html) | 204/500 (40.8%) | 0/500 (0%) | 0/500 |
+| [Strict AST with shared system prompt](experiments/mbpp-zero-shot/benchmarks/strict-ast-system_20261129-191626-818281Z/report.html) | 186/500 (37.2%) | 500/500 (100%) | 186/500 |
 
 Pass@1 measures the code tested after Markdown extraction. Raw Python measures the unmodified response and can include comments and example calls. Using the shared system message during training raised raw Python responses from 28 to 500 and reduced the number of passed tasks from 193 to 186. Three responses in the shared-system run contained module-level statements outside the AST allowlist. [Training config](training_runs/strict-ast-system-20261129T185439.553854Z/config.json)
 
@@ -120,10 +117,22 @@ Pass@1 measures the code tested after Markdown extraction. Raw Python measures t
 
 | Run | Pass@1 | Raw Python | Raw Python and all tests passed |
 | --- | ---: | ---: | ---: |
-| [Base model](mbpp_runs/baseline-one-example-20261130T063320.354676Z/report.html) | 230/500 (46.0%) | 0/500 (0%) | 0/500 |
-| [Strict AST with shared system prompt](mbpp_runs/strict-ast-system-one-example-20261130T070959.398967Z/report.html) | 234/500 (46.8%) | 500/500 (100%) | 234/500 |
+| [Base model](experiments/mbpp-one-example/benchmarks/baseline-one-example_20261130-063320-354676Z/report.html) | 230/500 (46.0%) | 0/500 (0%) | 0/500 |
+| [Strict AST with shared system prompt](experiments/mbpp-one-example/benchmarks/strict-ast-system-one-example_20261130-070959-398967Z/report.html) | 234/500 (46.8%) | 500/500 (100%) | 234/500 |
 
 Showing one example raised Pass@1 by 5.2 percentage points for the base model and 9.6 points for the same LoRA adapter. The LoRA adapter passed four more tasks than the base model in one-example mode and returned raw Python on every task.
+
+### Earlier zero-shot runs
+
+These adapters used Qwen's default system message during training. Their detailed reports are in the local archive.
+
+| Run | Pass@1 | Raw Python | Raw Python and all tests passed |
+| --- | ---: | ---: | ---: |
+| First LoRA | 202/500 (40.4%) | 291/500 (58.2%) | 117/500 |
+| Top-level print filter | 198/500 (39.6%) | 175/500 (35.0%) | 68/500 |
+| Strict AST filter | 193/500 (38.6%) | 28/500 (5.6%) | 13/500 |
+
+Both strict AST adapters used the same 4,138 examples, split seed, and 910 optimizer steps.
 
 ## License
 
