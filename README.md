@@ -82,7 +82,9 @@ The following experiment reuses the strict dataset and its split. `--add-system-
   --add-system-prompt --max-length 1051
 ```
 
-Start Docker and make `python:3.14-slim` available locally before evaluating. Omit `--adapter` for the base model, or pass `--model-path` for a full local checkpoint. Use `--limit 5` for a smoke test. Reports are written to `mbpp_runs/<kind>-<UTC-timestamp>/`.
+Install Benchmark Framework into the same environment with `uv pip install --python .venv/bin/python -e /path/to/benchmark_framework`. Start Docker and make `python:3.14-slim` available locally before evaluating. Use `--adapter` for a LoRA adapter, `--model-path` for a full local checkpoint, or omit both for the base model. Use `--limit 5` for a smoke test.
+
+Evaluations save each completed task to `experiments/mbpp/benchmarks/<run>/result.json` by default. If interrupted, completed task records remain on disk. The final summary and run HTML are written when all tasks finish. The experiment's `report.html` compares completed runs. Use `--experiment-dir` to group runs separately, for example by prompt mode. The historical reports linked below use the earlier `mbpp_runs/` layout.
 
 ```bash
 .venv/bin/python evaluate_mbpp.py --kind baseline --limit 500

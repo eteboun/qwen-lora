@@ -24,141 +24,24 @@ def details(label, text):
     return f"<details><summary>{escape(label)}</summary><pre>{escape(text)}</pre></details>"
 
 
-def render_tests(example):
-    error = example.get("execution_error")
-    execution = f"<p>{escape(error)}</p>" if error else ""
-    if "tests" not in example:
-        return "<p>Individual test results were not recorded for this run.</p>"
+def write_report(run_dir: Path) -> Path:
+    """Regenerate an HTML report from a legacy MBPP run directory."""
+    from mbpp_renderer import render_mbpp_report
 
-    rows = []
-    for test in example["tests"]:
-        passed = test["passed"]
-        result = test.get("error") or test["result"]
-        cells = [test["assertion"], result, test["expected"], "PASS" if passed else "FAIL"]
-        rows.append("<tr>" + "".join(
-            f"<td>{escape(str(value)) if value is not None else '—'}</td>" for value in cells
-        ) + "</tr>")
-    if not rows:
-        return execution or "<p>No assertions were recorded.</p>"
-    return (
-        execution
-        + "<table><thead><tr><th scope='col'>Assertion</th><th scope='col'>Result</th>"
-        + "<th scope='col'>Expected</th><th scope='col'>Status</th></tr></thead>"
-        + f"<tbody>{''.join(rows)}</tbody></table>"
-    )
-
-
-def render_example(example):
-    passed = example["passed"]
-    input_ids = example["input_token_ids"]
-    output_ids = example["output_token_ids"]
-    format_label = COMPLETION_FORMAT_LABELS[example["completion_format"]]
-    categories = [
-        (label, "Yes" if example[key] else "No")
-        for key, label in (
-            ("starts_with_markdown", "Starts with Markdown"),
-            ("has_other_top_level_statement", "Other top-level statement"),
-            ("prompt_requests_explanation", "Requests explanation"),
-            ("prompt_requests_markdown", "Requests Markdown"),
-        )
-    ]
-    category_summary = " · ".join(f"{label}: {value}" for label, value in categories)
-    sections = []
-    if "system_prompt" in example:
-        sections.append(details("System prompt", example["system_prompt"]))
-    sections.extend([
-        details("User prompt", example["prompt"]),
-        details("Model response", example["output_text"]),
-        details("Tested solution", example["solution"]),
-    ])
-    if "reference_solution" in example:
-        sections.append(details("Reference solution", example["reference_solution"]))
-    sections.extend([
-        details("Input token IDs", json.dumps(input_ids)),
-        details("Output token IDs", json.dumps(output_ids)),
-    ])
-    return f"""
-    <article>
-      <h3>MBPP {escape(str(example["task_id"]))}
-        <span class="{'passed' if passed else 'failed'}">{'PASS' if passed else 'FAIL'}</span>
-      </h3>
-      <p>{len(input_ids)} input tokens · {len(output_ids)} output tokens</p>
-      <p><strong>{escape(format_label)}</strong> · {category_summary}</p>
-      {render_tests(example)}
-      {''.join(sections)}
-    </article>
-    """
-
-
-def _summarize_mbpp_examples(examples: list[dict]) -> dict:
-    from curation.analyze_data import (
-        FENCE_START, RowAnalysis, _prompt_requests, classify_completion_format, summarize_analysis,
-    )
-
-    rows = []
-    for example in examples:
-        answer = example["output_text"]
-        completion_format, has_other_top_level_statement = classify_completion_format(answer)
-        example.setdefault("completion_format", completion_format)
-        example["has_other_top_level_statement"] = has_other_top_level_statement
-        example.setdefault("starts_with_markdown", bool(FENCE_START.match(answer.lstrip())))
-        explanation, markdown = _prompt_requests(example["prompt"])
-        example["prompt_requests_explanation"] = explanation is not None
-        example["prompt_requests_markdown"] = markdown is not None
-        prompt_tokens = len(example["input_token_ids"])
-        completion_tokens = len(example["output_token_ids"])
-        rows.append(RowAnalysis(
-            source_index=example["task_id"],
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            total_tokens=prompt_tokens + completion_tokens,
-            completion_format=example["completion_format"],
-            starts_with_markdown=example["starts_with_markdown"],
-            prompt_requests_explanation=example["prompt_requests_explanation"],
-            prompt_requests_markdown=example["prompt_requests_markdown"],
-            explanation_request_match=explanation,
-            markdown_request_match=markdown,
-            has_other_top_level_statement=has_other_top_level_statement,
-        ))
-    return asdict(summarize_analysis(rows))
-
-
-def write_report(run_dir):
     config = read_json(run_dir / "config.json")
+    config.setdefault("short_title", run_dir.name)
     examples_path = run_dir / "examples.jsonl"
-    examples = []
-    if examples_path.exists():
+    records = []
+    if examples_path.is_file():
         with examples_path.open(encoding="utf-8") as results:
-            examples = [json.loads(line) for line in results if line.strip()]
-    analysis = _summarize_mbpp_examples(examples)
-
+            records = [json.loads(line) for line in results if line.strip()]
     summary_path = run_dir / "summary.json"
-    if summary_path.exists():
-        summary = read_json(summary_path)
-        score = f'{summary["pass_at_1"]:.1%} pass@1 · {summary["passed"]}/{summary["total"]} passed'
-    else:
-        passed = sum(example["passed"] for example in examples)
-        score = f'Incomplete run · {passed} passed · {len(examples)}/{config["num_examples"]} evaluated'
-
-    dataset = config["dataset"]
-    title = "MBPP trained model evaluation" if config.get("run_kind") == "sft" else "MBPP baseline"
-    note = config.get("note", "").strip()
-    note_html = f'<p class="run-note">{escape(note)}</p>' if note else ""
-    context = (
-        f'{note_html}<p><strong>{escape(score)}</strong></p>'
-        f'<p>{escape(config["model_id"])} · {escape(dataset["id"])} · '
-        f'{escape(dataset["config"])} / {escape(dataset["split"])}</p>'
-        f'<p>Run <time>{escape(run_dir.name)}</time></p>'
-    )
-    task_details = "".join(render_example(example) for example in examples) or "<p>No examples recorded yet.</p>"
-    extra = (
-        details("Run configuration", json.dumps(config, indent=2, ensure_ascii=False))
-        + "<h2>Evaluated examples</h2>"
-        + task_details
-    )
-    return _write_dataset_analysis_report(
-        run_dir / "report.html", analysis, title=title, context=context, extra=extra,
-    )
+    result = {"records": records}
+    if summary_path.is_file():
+        result["summary"] = read_json(summary_path)
+    output_path = run_dir / "report.html"
+    output_path.write_text(render_mbpp_report(config, result), encoding="utf-8")
+    return output_path
 
 
 def render_dataset_metadata(datasets):
@@ -399,7 +282,7 @@ def write_analysis_report(analysis_path: Path) -> Path:
 
 
 def _write_dataset_analysis_report(
-    output_path: Path, analysis: dict, *, title: str, context: str = "", extra: str = "",
+    output_path: Path, analysis: dict, *, title: str, context: str = "",
 ) -> Path:
     token_rows = []
     for name, summary in analysis["token_lengths"].items():
@@ -445,17 +328,6 @@ def _write_dataset_analysis_report(
     th, td {{ border-bottom: 1px solid GrayText; padding: .45rem; text-align: right; }}
     th:first-child {{ text-align: left; }}
     .table-wrap {{ overflow-x: auto; }}
-    .run-note {{ font-size: 1.15rem; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }}
-    article {{ border: 1px solid GrayText; border-radius: .6rem; margin: 1rem 0; padding: .9rem; }}
-    article h3 {{ margin: 0; }}
-    article th, article td {{ text-align: left; vertical-align: top; overflow-wrap: anywhere; }}
-    details {{ margin-top: .55rem; }}
-    summary {{ cursor: pointer; }}
-    pre {{ padding: .75rem; background: color-mix(in srgb, CanvasText 7%, Canvas);
-           white-space: pre-wrap; overflow-wrap: anywhere; }}
-    .passed, .failed {{ font-size: .8rem; margin-left: .4rem; padding: .2rem .45rem; border-radius: .3rem; }}
-    .passed {{ background: #d3eedc; color: #174a2a; }}
-    .failed {{ background: #f9dddd; color: #7c2020; }}
   </style>
 </head>
 <body>
@@ -474,7 +346,6 @@ def _write_dataset_analysis_report(
     <thead><tr><th scope="col">Measure</th><th scope="col">Count</th><th scope="col">Share</th></tr></thead>
     <tbody>{''.join(count_rows)}</tbody>
   </table>
-  {extra}
 </main>
 </body>
 </html>

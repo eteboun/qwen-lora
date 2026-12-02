@@ -14,14 +14,15 @@ from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig
 from curation.analyze_data import COMPLETION_FORMATS, FENCE_START, PYTHON_FENCE, classify_completion_format
 from dataset_loader import load_mbpp_dataset
 from project_config import MBPP_REVISION, MODEL_ID, MODEL_REVISION, SYSTEM_PROMPT
-from report import MBPP_RUNS_DIR, write_report
-from run_naming import make_run_id, parse_run_kind
+from mbpp_renderer import render_mbpp_report
+from run_naming import parse_run_kind
 
 
 DOCKER_IMAGE = "python:3.14-slim"
 SANDBOX_TIMEOUT = 15
 TESTS_PASSED = 42
 TEST_RUNNER_PATH = Path(__file__).resolve().with_name("mbpp_test_runner.py")
+DEFAULT_EXPERIMENT_DIR = Path(__file__).resolve().parent / "experiments" / "mbpp"
 
 USER_PROMPT_TEMPLATE = """Task:
 {problem_description}
@@ -169,6 +170,10 @@ def main():
         "--prompt-mode", choices=("zero-shot", "one-example"), default="zero-shot",
         help="Show the first standard test as an example in one-example mode.",
     )
+    parser.add_argument(
+        "--experiment-dir", type=Path, default=DEFAULT_EXPERIMENT_DIR,
+        help="Benchmark Framework experiment directory (default: %(default)s).",
+    )
     checkpoint = parser.add_mutually_exclusive_group()
     checkpoint.add_argument("--adapter", type=Path, help="Local PEFT LoRA adapter directory.")
     checkpoint.add_argument("--model-path", type=Path, help="Local directory containing the full model weights.")
@@ -179,6 +184,14 @@ def main():
         parser.error("--adapter must contain adapter_config.json.")
     if args.model_path is not None and not (args.model_path / "config.json").is_file():
         parser.error("--model-path must contain config.json.")
+
+    try:
+        from benchmark_framework.benchmark import BenchmarkConfig, BenchmarkResult, ResultTable
+        from benchmark_framework.experiment import Experiment
+    except ModuleNotFoundError as error:
+        if error.name != "benchmark_framework":
+            raise
+        parser.error("Install benchmark-framework into this Python environment before evaluating.")
 
     docker = shutil.which("docker")
     if docker is None:
@@ -229,12 +242,7 @@ def main():
 
     run_kind = "sft" if args.adapter is not None or args.model_path is not None else "baseline"
     kind = args.kind or run_kind
-    run_dir = MBPP_RUNS_DIR / make_run_id(kind)
-    run_dir.mkdir(parents=True)
-
-    config = {
-        "note": args.note,
-        "kind": kind,
+    settings = {
         "run_kind": run_kind,
         "prompt_mode": args.prompt_mode,
         "model_id": model_source,
@@ -255,37 +263,57 @@ def main():
         "sandbox_timeout_seconds": SANDBOX_TIMEOUT,
         "generation_config": generation_config.to_dict(),
     }
-    (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
-    print(f"Saving results to {run_dir}", flush=True)
-
-    passed_count = 0
-    completion_formats = Counter(dict.fromkeys(COMPLETION_FORMATS, 0))
-    starts_with_markdown_count = 0
-    with (run_dir / "examples.jsonl").open("w", encoding="utf-8") as results:
-        for example in examples:
-            record = generate_solution(model, tokenizer, example, generation_config, prompt_mode=args.prompt_mode)
-            record.update(evaluate_tests(docker, record["solution"], example))
-            results.write(json.dumps(record, ensure_ascii=False) + "\n")
-            results.flush()
-            passed_count += record["passed"]
-            completion_formats[record["completion_format"]] += 1
-            starts_with_markdown_count += record["starts_with_markdown"]
-            status = "PASS" if record["passed"] else "FAIL"
-            print(f"MBPP {example['task_id']}: {status}", flush=True)
-
-    pass_at_1 = passed_count / num_examples
-    summary = {
-        "passed": passed_count,
-        "total": num_examples,
-        "pass_at_1": pass_at_1,
-        "completion_formats": dict(completion_formats),
-        "starts_with_markdown_count": starts_with_markdown_count,
+    contracts = {
+        "config_contract": BenchmarkConfig,
+        "result_contract": BenchmarkResult,
+        "report_renderer": render_mbpp_report,
     }
-    (run_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    print(f"pass@1: {passed_count}/{num_examples} ({pass_at_1:.1%})")
+    if (args.experiment_dir / "config.json").is_file():
+        experiment = Experiment.load(args.experiment_dir, **contracts)
+    else:
+        experiment = Experiment.create(
+            args.experiment_dir,
+            title="MBPP evaluation",
+            methodology="Generate one Python solution per task and run all standard MBPP tests.",
+            **contracts,
+        )
+    config = BenchmarkConfig(benchmark="mbpp", short_title=kind, note=args.note, settings=settings)
+    run_id = experiment.start_benchmark(config, initial_result=BenchmarkResult())
+    print(f"Saving task results in {experiment.benchmarks_dir / run_id}", flush=True)
+    records = []
+    for example in examples:
+        record = generate_solution(model, tokenizer, example, generation_config, prompt_mode=args.prompt_mode)
+        record.update(evaluate_tests(docker, record["solution"], example))
+        experiment.update_benchmark(run_id, BenchmarkResult(records=[record]))
+        records.append(record)
+        status = "PASS" if record["passed"] else "FAIL"
+        print(f"MBPP {example['task_id']}: {status}", flush=True)
 
-    report_path = write_report(run_dir)
-    print(f"HTML report: {report_path}")
+    passed_count = sum(record["passed"] for record in records)
+    pass_at_1 = passed_count / num_examples
+    completion_formats = Counter(record["completion_format"] for record in records)
+    run_dir = experiment.finish_benchmark(
+        run_id,
+        tables=[ResultTable(
+            title="MBPP summary",
+            columns=["Measure", "Value"],
+            rows=[
+                ["pass_at_1", pass_at_1],
+                ["passed", passed_count],
+                ["total", num_examples],
+                *[[name, completion_formats[name]] for name in COMPLETION_FORMATS],
+                ["starts_with_markdown_count", sum(record["starts_with_markdown"] for record in records)],
+                ["other_top_level_statement_count", sum(record["has_other_top_level_statement"] for record in records)],
+            ],
+        )],
+    )
+    comparison_report = experiment.write_report(metrics={
+        "Pass@1": lambda result: f'{sum(row["passed"] for row in result["records"]) / len(result["records"]):.1%}',
+        "Raw Python": lambda result: f'{sum(row["completion_format"] == "raw_python" for row in result["records"]) / len(result["records"]):.1%}',
+    })
+    print(f"pass@1: {passed_count}/{num_examples} ({pass_at_1:.1%})")
+    print(f"HTML report: {run_dir / 'report.html'}")
+    print(f"Experiment comparison: {comparison_report}")
 
 
 if __name__ == "__main__":
