@@ -1,0 +1,49 @@
+{
+  "benchmark": "mbpp",
+  "short_title": "strict-ast-system-epoch-3",
+  "note": "",
+  "settings": {
+    "run_kind": "sft",
+    "engine": "vllm",
+    "prompt_mode": "one-example",
+    "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+    "model_revision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+    "adapter_path": "/home/user/qwen-qlora/training_runs/strict-ast-system-3epoch-20261204T035455.358129Z/checkpoint-2730",
+    "tokenizer_id": "Qwen/Qwen2.5-1.5B-Instruct",
+    "tokenizer_revision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+    "model_dtype": "torch.float16",
+    "dataset": {
+      "id": "google-research-datasets/mbpp",
+      "config": "full",
+      "split": "test",
+      "revision": "4bb6404fdc6cacfda99d4ac4205087b89d32030c"
+    },
+    "limit": 500,
+    "num_examples": 500,
+    "docker_image": "python:3.14-slim",
+    "sandbox_timeout_seconds": 15,
+    "generation_config": {
+      "temperature": 0.0,
+      "max_tokens": 512,
+      "repetition_penalty": 1.1,
+      "stop_token_ids": [
+        151645,
+        151643
+      ]
+    },
+    "engine_settings": {
+      "max_model_len": 4096,
+      "gpu_memory_utilization": 0.75,
+      "max_num_seqs": 32,
+      "enforce_eager": false
+    }
+  },
+  "git": {},
+  "environment": {
+    "ram_total_kib": 6943436,
+    "swap_total_kib": 6291456
+  },
+  "timestamp": "2026-12-05T06:55:12.905240+00:00",
+  "schema_version": 1,
+  "run_id": "strict-ast-system-epoch-3_20261205-065512-905240Z"
+}

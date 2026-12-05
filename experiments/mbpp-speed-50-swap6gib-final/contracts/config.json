@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/BenchmarkConfig_0",
+  "$defs": {
+    "JsonValue_1": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/JsonValue_1"
+          }
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue_1"
+          }
+        }
+      ]
+    },
+    "BenchmarkConfig_0": {
+      "type": "object",
+      "properties": {
+        "benchmark": {
+          "type": "string"
+        },
+        "short_title": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "settings": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue_1"
+          }
+        },
+        "git": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue_1"
+          }
+        },
+        "environment": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue_1"
+          }
+        },
+        "timestamp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "benchmark",
+        "short_title"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

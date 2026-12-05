@@ -84,7 +84,7 @@ The following experiment reuses the strict dataset and its split. `--add-system-
 
 Install Benchmark Framework into the same environment with `uv pip install --python .venv/bin/python -e /path/to/benchmark_framework`. Start Docker and make `python:3.14-slim` available locally before evaluating. Use `--adapter` for a LoRA adapter, `--model-path` for a full local checkpoint, or omit both for the base model. Use `--limit 5` for a smoke test.
 
-Evaluations save each completed task to `experiments/mbpp/benchmarks/<run>/result.json` by default. If interrupted, completed task records remain on disk. The final summary and run HTML are written when all tasks finish. The experiment's `report.html` compares completed runs. Use `--experiment-dir` to group runs separately, for example by prompt mode. The completed runs below are available in the [zero-shot experiment](experiments/mbpp-zero-shot/report.html) and the [one-example experiment](experiments/mbpp-one-example/report.html). Original run files are stored in the local archive.
+With the current Benchmark Framework, each completed task is appended to `records.jsonl` in the run directory. When the run finishes, the framework merges those records into `result.json` and generates the run HTML. Use `--experiment-dir` to choose the experiment. Its `report.html` compares completed runs.
 
 ```bash
 .venv/bin/python evaluate_mbpp.py --kind baseline --limit 500
@@ -101,6 +101,31 @@ Use `--prompt-mode one-example` to append the first standard test case to each t
 ```
 
 ## Completed MBPP experiments
+
+### Three-epoch LoRA run
+
+Train on the strict dataset with `--epochs 3 --batch-size 4` in addition to the training options above. The original curation budget was 1,024 tokens. This training run uses 1,051 to accommodate the shared system message. The run saves one checkpoint per epoch and exports the adapter with the lowest validation loss to `adapter/`. Checkpoint weights are stored locally. [Training configuration](training_runs/strict-ast-system-3epoch-20261204T035455.358129Z/config.json)
+
+| Checkpoint | Zero-shot pass@1 | One-example pass@1 |
+| --- | ---: | ---: |
+| Base model | 204/500 (40.8%) | 230/500 (46.0%) |
+| Epoch 1, step 910 | 191/500 (38.2%) | 234/500 (46.8%) |
+| Epoch 2, step 1820 | 196/500 (39.2%) | 234/500 (46.8%) |
+| Epoch 3, step 2730 | 192/500 (38.4%) | 233/500 (46.6%) |
+
+The three checkpoints were evaluated with vLLM CUDA Graphs on the same 500 tasks in each mode. Additional epochs produced no consistent improvement. Each checkpoint scored higher with a visible example. [Zero-shot results](experiments/mbpp-zero-shot/report.html) · [One-example results](experiments/mbpp-one-example/report.html)
+
+### Inference speed
+
+Install vLLM in a separate Python 3.14 environment with `uv pip install --python .venv-vllm/bin/python vllm --torch-backend=auto`. Install `datasets` and Benchmark Framework in that environment as well. Run the evaluator with `.venv-vllm/bin/python evaluate_mbpp.py --engine vllm` plus the same adapter, prompt mode, and experiment arguments. Add `--enforce-eager` to disable CUDA Graphs. vLLM processes up to 32 prompts per generation call.
+
+The comparison used epoch 1, 50 zero-shot tasks, and WSL with 6 GiB of configured swap. All three runs agreed on each task's pass/fail result and passed 23 of 50 tasks. CUDA Graphs reduced total time by a factor of 2.28 compared with Transformers. [Speed comparison](experiments/mbpp-speed-50-swap6gib-final/report.html)
+
+| Engine | Total time | Generation time |
+| --- | ---: | ---: |
+| Transformers | 260.12 s | 206.63 s |
+| vLLM eager | 157.10 s | 53.00 s |
+| vLLM CUDA Graphs | 113.93 s | 9.64 s |
 
 ### Zero-shot
 

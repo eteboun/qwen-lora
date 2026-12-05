@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "title": "MBPP evaluation",
+  "methodology": "Generate one Python solution per task and run all standard MBPP tests.",
+  "timestamp": "2026-12-05T04:41:35.575225+00:00"
+}

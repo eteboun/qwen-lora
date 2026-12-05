@@ -389,6 +389,13 @@ def _render_dataset_analysis_report(
 """
 
 
+def mbpp_get_summary_table_element(result: dict, element: str) -> float | None:
+    for table in result.get("tables", []):
+        if table.get("title") == "MBPP summary":
+            return dict(table["rows"]).get(element)
+    return None
+
+
 def render_mbpp_report(config: dict, result: dict) -> str:
     """Render MBPP task records from the benchmark framework or a legacy result."""
     record_key = "records" if "records" in result else "examples"
@@ -425,6 +432,10 @@ def render_mbpp_report(config: dict, result: dict) -> str:
     note = (config.get("note") or "").strip()
     note_html = f'<p class="run-note">{escape(note)}</p>' if note else ""
     context = f'{note_html}<p><strong>{escape(score)}</strong></p>'
+    elapsed_seconds = mbpp_get_summary_table_element(result, "elapsed_seconds")
+    if elapsed_seconds is not None:
+        context += f"<p>Elapsed time: {elapsed_seconds:.2f} s</p>"
+
     task_details = "".join(render_example(example) for example in examples)
     extra = (
         details("Run configuration", json.dumps(config, indent=2, ensure_ascii=False))

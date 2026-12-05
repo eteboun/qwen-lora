@@ -4,5 +4,6 @@ __pycache__/
 /.vscode/
 /archive/
 /training_runs/*/adapter/
+/training_runs/*/checkpoint-*/
 /trainer_output/
 /curation/pipeline_runs/*/sft.jsonl

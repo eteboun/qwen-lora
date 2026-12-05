@@ -18,7 +18,9 @@ DEFAULT_DATASET_PATH = Path("curation/pipeline_runs/20261125T111027.671691Z/sft.
 def main():
     parser = argparse.ArgumentParser(description="Fine-tune Qwen on the prepared Python SFT dataset.")
     parser.add_argument("--dataset-path", type=Path, default=DEFAULT_DATASET_PATH)
-    parser.add_argument("--smoke-test", action="store_true", help="Run 10 optimizer steps instead of one epoch.")
+    parser.add_argument("--smoke-test", action="store_true", help="Run 10 optimizer steps.")
+    parser.add_argument("--epochs", type=int, default=1, help="Number of training epochs (default: %(default)s).")
+    parser.add_argument("--batch-size", type=int, default=4, help="Training batch size per device (default: %(default)s).")
     parser.add_argument("--kind", type=parse_run_kind, help="Short folder prefix. Defaults to train or smoke.")
     parser.add_argument("--max-length", type=int, default=1024, help="Maximum tokens per training example.")
     parser.add_argument(
@@ -26,6 +28,10 @@ def main():
         help="Use the shared MBPP system prompt for every example.",
     )
     args = parser.parse_args()
+    if args.epochs < 1:
+        parser.error("--epochs must be a positive integer.")
+    if args.batch_size < 1:
+        parser.error("--batch-size must be a positive integer.")
     if args.max_length < 1:
         parser.error("--max-length must be a positive integer.")
     if not args.dataset_path.is_file():
@@ -64,19 +70,23 @@ def main():
     kind = args.kind or ("smoke" if args.smoke_test else "train")
     run_id = make_run_id(kind)
     run_dir = Path("training_runs") / run_id
+    save_epoch_checkpoints = args.epochs > 1 and not args.smoke_test
     sft_config = SFTConfig(
         output_dir=str(run_dir),
-        per_device_train_batch_size=4,
+        per_device_train_batch_size=args.batch_size,
         per_device_eval_batch_size=1,
         gradient_accumulation_steps=1,
-        num_train_epochs=1,
+        num_train_epochs=args.epochs,
         max_steps=10 if args.smoke_test else -1,
         max_length=args.max_length,
         completion_only_loss=True,
         bf16=True,
         optim="adamw_torch",
         eval_strategy="epoch",
-        save_strategy="no",
+        save_strategy="epoch" if save_epoch_checkpoints else "no",
+        load_best_model_at_end=save_epoch_checkpoints,
+        metric_for_best_model="eval_loss" if save_epoch_checkpoints else None,
+        greater_is_better=False if save_epoch_checkpoints else None,
         logging_first_step=True,
         logging_steps=10,
         report_to="none",
