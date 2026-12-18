@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/MBPPSettings_0",
+  "$defs": {
+    "MBPPSettings_0": {
+      "type": "object",
+      "properties": {
+        "run_kind": {
+          "type": "string"
+        },
+        "engine": {
+          "type": "string"
+        },
+        "prompt_mode": {
+          "type": "string"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "model_revision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "adapter_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tokenizer_id": {
+          "type": "string"
+        },
+        "tokenizer_revision": {
+          "type": "string"
+        },
+        "model_dtype": {
+          "type": "string"
+        },
+        "dataset": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "limit": {
+          "type": "integer"
+        },
+        "num_examples": {
+          "type": "integer"
+        },
+        "docker_image": {
+          "type": "string"
+        },
+        "sandbox_timeout_seconds": {
+          "type": "integer"
+        },
+        "generation_config": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "engine_settings": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "run_kind",
+        "engine",
+        "prompt_mode",
+        "model_id",
+        "model_revision",
+        "adapter_path",
+        "tokenizer_id",
+        "tokenizer_revision",
+        "model_dtype",
+        "dataset",
+        "limit",
+        "num_examples",
+        "docker_image",
+        "sandbox_timeout_seconds",
+        "generation_config"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/MBPPRecord_0",
+  "$defs": {
+    "MBPPRecord_0": {
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "type": "integer"
+        },
+        "system_prompt": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "input_token_ids": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "output_token_ids": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "output_text": {
+          "type": "string"
+        },
+        "completion_format": {
+          "type": "string"
+        },
+        "has_other_top_level_statement": {
+          "type": "boolean"
+        },
+        "starts_with_markdown": {
+          "type": "boolean"
+        },
+        "solution": {
+          "type": "string"
+        },
+        "reference_solution": {
+          "type": "string"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "execution_error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "task_id",
+        "system_prompt",
+        "prompt",
+        "input_token_ids",
+        "output_token_ids",
+        "output_text",
+        "completion_format",
+        "has_other_top_level_statement",
+        "starts_with_markdown",
+        "solution",
+        "reference_solution",
+        "passed",
+        "tests",
+        "execution_error"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

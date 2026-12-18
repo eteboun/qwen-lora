@@ -9,6 +9,7 @@ import sys
 from collections import Counter
 from collections.abc import Iterable
 from copy import deepcopy
+from dataclasses import dataclass, field
 from itertools import batched
 from pathlib import Path
 from time import perf_counter
@@ -46,6 +47,44 @@ Required function signature(s):
 
 Implement the required function(s). You may include imports and helper functions if necessary.
 Return the complete implementation."""
+
+
+@dataclass
+class MBPPSettings:
+    run_kind: str
+    engine: str
+    prompt_mode: str
+    model_id: str
+    model_revision: str | None
+    adapter_path: str | None
+    tokenizer_id: str
+    tokenizer_revision: str
+    model_dtype: str
+    dataset: dict[str, str]
+    limit: int
+    num_examples: int
+    docker_image: str
+    sandbox_timeout_seconds: int
+    generation_config: dict[str, Any]
+    engine_settings: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class MBPPRecord:
+    task_id: int
+    system_prompt: str
+    prompt: str
+    input_token_ids: list[int]
+    output_token_ids: list[int]
+    output_text: str
+    completion_format: str
+    has_other_top_level_statement: bool
+    starts_with_markdown: bool
+    solution: str
+    reference_solution: str
+    passed: bool
+    tests: list[dict[str, Any]]
+    execution_error: str | None
 
 def run_in_sandbox(docker, payload=None):
     name = f"mbpp-{uuid4().hex}"
@@ -295,7 +334,7 @@ def main():
             )
 
     try:
-        from benchmark_framework.benchmark import BenchmarkConfig, BenchmarkResult, ResultTable
+        from benchmark_framework.benchmark import BenchmarkConfig, ResultTable
         from benchmark_framework.experiment import Experiment
 
     except ModuleNotFoundError as error:
@@ -439,9 +478,10 @@ def main():
     }
     if engine_settings:
         settings["engine_settings"] = engine_settings
+
     contracts = {
-        "config_contract": BenchmarkConfig,
-        "result_contract": BenchmarkResult,
+        "settings_contract": MBPPSettings,
+        "record_contract": MBPPRecord,
         "report_renderer": render_mbpp_report,
     }
     if (args.experiment_dir / "config.json").is_file():
@@ -456,7 +496,7 @@ def main():
     config = BenchmarkConfig(
         benchmark="mbpp", short_title=kind, note=args.note, settings=settings, environment=environment,
     )
-    run_id = experiment.start_benchmark(config, initial_result=BenchmarkResult())
+    run_id = experiment.start_benchmark(config)
     print(f"Saving task results in {experiment.benchmarks_dir / run_id}")
     records = []
     first_generation_time = None
@@ -475,7 +515,7 @@ def main():
             total_evaluation_time += evaluation_time
 
             record.update(evaluation)
-            experiment.update_benchmark(run_id, BenchmarkResult(records=[record]))
+            experiment.update_benchmark(run_id, [record])
             records.append(record)
             status = "PASS" if record["passed"] else "FAIL"
             print(f"MBPP {example['task_id']}: {status}")
